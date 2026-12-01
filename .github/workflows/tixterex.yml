@@ -18,7 +18,7 @@
 name: TixTerex nightly programmes and deploy
 on:
   schedule:
-    - cron: '17 2 * * *'
+    - cron: '17 2,8,14,20 * * *'   # four lighter reads a day (03:17, 09:17, 15:17, 21:17 Zurich winter time)
   push:
     branches: [main]
   release:
@@ -142,7 +142,7 @@ jobs:
           INGEST_SEATGEEK_ID: ${{ secrets.SEATGEEK_ID }}
           INGEST_CONTRIB_TOKEN: ${{ env.CONTRIB_TOKEN }}
           INGEST_CONTRIB_URL: https://api.${{ env.TF_DOMAIN }}/api/contrib/pending
-        run: node tools/ingest.mjs --out _ingest --cities tools/ingest_cities.json --optout "$SRC/data/optout.json" --partners "$SRC/data/partners.json" --max-requests 3000 --max-minutes 20 && mkdir -p _ingest && date +%s > _ingest/.read_at
+        run: node tools/ingest.mjs --out _ingest --cities tools/ingest_cities.json --optout "$SRC/data/optout.json" --partners "$SRC/data/partners.json" --max-requests 1500 --max-minutes 15 && mkdir -p _ingest && date +%s > _ingest/.read_at
       - name: Choose the host
         id: where
         run: |
