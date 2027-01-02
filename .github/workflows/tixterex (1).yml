@@ -18,7 +18,7 @@
 name: TixTerex nightly programmes and deploy
 on:
   schedule:
-    - cron: '17 2,8,14,20 * * *'   # four lighter reads a day (03:17, 09:17, 15:17, 21:17 Zurich winter time)
+    - cron: '17 */3 * * *'   # A209: a read every 3 hours (GitHub drops some scheduled runs; the gap between reads comes from tools/crawl_budget.json)
   push:
     branches: [main]
   release:
@@ -63,8 +63,9 @@ jobs:
     needs: check
     if: needs.check.outputs.ready == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45   # A209: longer venue read (tools/crawl_budget.json minutesLong); the job ends near 35 minutes
     env:
+      TT_JOB_TIMEOUT: 45
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     outputs:
@@ -84,6 +85,9 @@ jobs:
         run: |
           newest() { local best="" bt=0 t; for f in $1; do [ -f "$f" ] || continue; t=$(gh api "repos/$REPO/commits?path=$(printf %s "$f" | jq -sRr @uri)&per_page=1" --jq '.[0].commit.committer.date' 2>/dev/null); t=$(date -d "${t:-1970-01-01}" +%s); if [ "$t" -ge "$bt" ]; then bt=$t; best=$f; fi; done; printf %s "$best"; }
           REL=$(newest 'tixterex-release*.zip'); P1=$(newest 'tixterex-places-1*.zip'); P2=$(newest 'tixterex-places-2*.zip')
+          # A209 (2 Jan 2027): the upload run of 00:47 took an older zip — GitHub's file history answered a few seconds late.
+          # A push that itself brings a release zip uses exactly that zip.
+          if [ "$GITHUB_EVENT_NAME" = push ]; then PUSHED=$(gh api "repos/$REPO/commits/$GITHUB_SHA" --jq '.files[].filename' 2>/dev/null | grep -m1 '^tixterex-release.*\.zip$' || true); if [ -n "$PUSHED" ] && [ -f "$PUSHED" ]; then REL="$PUSHED"; echo "This upload brought $PUSHED"; fi; fi
           if [ -n "$REL" ] && [ ! -f site/index.html ]; then
             mkdir -p _relx _rel
             unzip -tq "$REL" >/dev/null || { echo "::error::$REL is damaged; upload it again"; exit 1; }
@@ -129,10 +133,10 @@ jobs:
       - name: Key for the suggestion box (derived from the Cloudflare token, never printed)
         run: |
           if [ -n "$CLOUDFLARE_API_TOKEN" ]; then T=$(printf '%s' "$CLOUDFLARE_API_TOKEN:tf-contrib" | sha256sum | cut -c1-64); echo "::add-mask::$T"; echo "CONTRIB_TOKEN=$T" >> "$GITHUB_ENV"; fi
-      - name: Read at most every 5 hours (four lighter reads a day; an upload in between reuses the last read)
+      - name: Read at most every 2¾ hours (gap from tools/crawl_budget.json, never under 2 hours; an upload in between reuses the last read)
         id: once
         run: |
-          if [ -f _ingest/.read_at ] && [ $(( $(date +%s) - $(cat _ingest/.read_at 2>/dev/null || echo 0) )) -lt 18000 ]; then echo "read=no" >> "$GITHUB_OUTPUT"; echo "::notice::Programmes were read less than 20 hours ago; reusing them (one read a day at most)."; else echo "read=yes" >> "$GITHUB_OUTPUT"; fi
+          GAP=$(node -e 'try{const b=JSON.parse(require("fs").readFileSync("tools/crawl_budget.json","utf8"));process.stdout.write(String(Math.max(7200,+b.readEverySeconds||18000)))}catch(e){process.stdout.write("18000")}'); if [ -f _ingest/.read_at ] && [ $(( $(date +%s) - $(cat _ingest/.read_at 2>/dev/null || echo 0) )) -lt "$GAP" ]; then echo "read=no" >> "$GITHUB_OUTPUT"; echo "::notice::Programmes were read less than 20 hours ago; reusing them (one read a day at most)."; else echo "read=yes" >> "$GITHUB_OUTPUT"; fi
       - name: Read venue programmes (capped, polite, facts only)
         if: steps.once.outputs.read == 'yes'
         continue-on-error: true
